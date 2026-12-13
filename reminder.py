@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+from time import monotonic
 import tkinter as tk
 from tkinter import font as tkfont
 
@@ -14,6 +15,11 @@ INK = "#283034"
 PURPLE = "#7767be"
 GREEN = "#2f9d72"
 RED = "#d55c5c"
+CARD_WIDTH = 356
+CARD_HEIGHT = 144
+SLIDE_DISTANCE = 48
+SLIDE_SECONDS = 0.30
+FRAME_MS = 16
 
 
 def play_notification_sound(success: bool) -> None:
@@ -46,73 +52,142 @@ def working_area(window: tk.Tk) -> tuple[int, int, int, int]:
     return 0, 0, window.winfo_screenwidth(), window.winfo_screenheight()
 
 
+def fit_text(text: str, font: tkfont.Font, width: int, max_lines: int) -> str:
+    """Wrap CJK and Latin text to a bounded area, with an ellipsis on overflow."""
+    lines = [""]
+    text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\t", "    ")
+    for character in text:
+        if character == "\n" or font.measure(lines[-1] + character) > width:
+            if len(lines) == max_lines:
+                last = lines[-1].rstrip()
+                while last and font.measure(last + "…") > width:
+                    last = last[:-1]
+                lines[-1] = last + "…"
+                break
+            lines.append("")
+            if character == "\n":
+                continue
+        lines[-1] += character
+    return "\n".join(lines)
+
+
+def show_window(window: tk.Tk, duration: int, sound: bool, success: bool) -> None:
+    """Slide right into the bottom-right position using Tk's event loop."""
+    # Resolve geometry while hidden so the first frame never flashes at the target.
+    window.update_idletasks()
+    width, height = window.winfo_width(), window.winfo_height()
+    left, _, _, _ = working_area(window)
+    target_x, target_y = window.winfo_x(), window.winfo_y()
+    distance = min(round(SLIDE_DISTANCE * window.winfo_fpixels("1i") / 96),
+                   max(0, target_x - left))
+    start_x = target_x - distance
+    window.geometry(f"{width}x{height}{start_x:+d}{target_y:+d}")
+    window.deiconify()
+    if sound:
+        play_notification_sound(success)
+    started = monotonic()
+
+    def animate() -> None:
+        progress = min(1.0, (monotonic() - started) / SLIDE_SECONDS)
+        eased = 1 - (1 - progress) ** 3
+        x = round(start_x + distance * eased)
+        window.geometry(f"{width}x{height}{x:+d}{target_y:+d}")
+        if progress < 1:
+            window.after(FRAME_MS, animate)
+        elif duration > 0:
+            # Reading time starts after the entrance has finished.
+            window.after(duration * 1000, window.destroy)
+
+    animate()
+
+
 def make_window(
     title: str,
     message: str,
     status: str,
-    duration: int,
-    sound: bool,
 ) -> tuple[tk.Tk, tk.Label]:
     window = tk.Tk()
     window.withdraw()
     window.title(title)
-    window.configure(bg="#e7e2f2")
+    window.configure(bg="white")
     window.overrideredirect(True)
     window.attributes("-topmost", True)
 
+    scale = max(1.0, window.winfo_fpixels("1i") / 96)
+    px = lambda value: round(value * scale)
+    left, top, right, bottom = working_area(window)
+    margin = px(16)
+    width = min(px(CARD_WIDTH), right - left - 2 * margin)
+    height = px(CARD_HEIGHT)
     accent = GREEN if status == "success" else RED if status == "failed" else PURPLE
-    card = tk.Frame(window, bg="white", padx=20, pady=16, highlightthickness=1,
-                    highlightbackground="#ddd9e8")
-    card.pack(fill="both", expand=True, padx=1, pady=1)
-    card.columnconfigure(1, weight=1)
+    card = tk.Frame(
+        window, bg="white", width=width, height=height,
+        highlightthickness=1, highlightbackground="#ddd9e8",
+    )
+    card.pack(fill="both", expand=True)
+    card.pack_propagate(False)
+    tk.Frame(card, bg=accent, width=px(3)).pack(side="left", fill="y")
+    body = tk.Frame(card, bg="white", padx=px(10), pady=px(10))
+    body.pack(fill="both", expand=True)
+    body.columnconfigure(1, weight=1)
+    body.rowconfigure(1, weight=1)
+    text_width = width - 2 - px(3) - px(20) - px(64) - px(10)
+    title_font = tkfont.Font(family="Microsoft YaHei UI", size=-px(14), weight="bold")
+    message_font = tkfont.Font(family="Microsoft YaHei UI", size=-px(12))
+
+    heading = tk.Frame(body, bg="white")
+    heading.grid(row=0, column=1, sticky="ew")
+    heading.columnconfigure(0, weight=1)
 
     close = tk.Button(
-        card, text="×", command=window.destroy, bg="white", fg="#677176",
+        heading, text="×", command=window.destroy, bg="white", fg="#677176",
         activebackground="white", activeforeground=INK, relief="flat", bd=0,
-        cursor="hand2", font=("Microsoft YaHei UI", 15), padx=2,
+        cursor="hand2", font=("Microsoft YaHei UI", -px(16)), padx=px(2), pady=0,
+        highlightthickness=0,
     )
-    close.grid(row=0, column=1, sticky="ne")
+    close.grid(row=0, column=1, sticky="e")
+    tk.Label(
+        heading, text=fit_text(" ".join(title.split()), title_font,
+                               text_width - px(28), 1),
+        bg="white", fg=INK, font=title_font, padx=0, pady=0,
+    ).grid(row=0, column=0, sticky="w")
 
     image = tk.PhotoImage(file=str(IMAGE))
-    image = image.subsample(max(1, (max(image.width(), image.height()) + 175) // 176))
-    picture = tk.Label(card, image=image, bg="white")
+    image_limit = px(64)
+    image = image.subsample(max(1, (max(image.width(), image.height()) + image_limit - 1) // image_limit))
+    portrait = tk.Frame(body, bg="white", width=px(64), height=px(64))
+    portrait.grid(row=0, column=0, rowspan=3, padx=(0, px(10)), sticky="w")
+    portrait.pack_propagate(False)
+    picture = tk.Label(portrait, image=image, bg="white", bd=0)
     picture.image = image
-    picture.grid(row=0, column=0, rowspan=5, padx=(0, 18), sticky="n")
-
-    text = tk.Frame(card, bg="white")
-    text.grid(row=1, column=1, sticky="w")
-    tk.Label(
-        text, text=title, bg="white", fg=INK,
-        font=("Microsoft YaHei UI", 16, "bold"),
-    ).pack(anchor="w")
+    picture.pack(expand=True)
     message_label = tk.Label(
-        text, text=message, bg="white", fg=INK, justify="left", wraplength=270,
-        font=("Microsoft YaHei UI", 11),
+        body, text=fit_text(message, message_font, text_width, 3), bg="white",
+        fg="#59636a", justify="left", anchor="nw", font=message_font, padx=0, pady=0,
     )
-    message_label.pack(anchor="w", pady=(12, 0))
+    message_label.grid(row=1, column=1, sticky="nw", pady=(px(5), px(5)))
+    footer = tk.Frame(body, bg="white")
+    footer.grid(row=2, column=1, sticky="ew")
+    footer.columnconfigure(0, weight=1)
     tk.Label(
-        card,
+        footer,
         text="已完成" if status == "success" else "执行失败" if status == "failed" else "每日提醒",
-        bg="white", fg=accent, font=("Microsoft YaHei UI", 10, "bold"),
-    ).grid(row=2, column=1, sticky="w", pady=12)
+        bg="white", fg=accent, font=("Microsoft YaHei UI", -px(11), "bold"),
+        padx=0, pady=0,
+    ).grid(row=0, column=0, sticky="w")
     tk.Button(
-        card, text="知道了", command=window.destroy, bg=accent, fg="white",
+        footer, text="知道了", command=window.destroy, bg=accent, fg="white",
         activebackground=accent, activeforeground="white", relief="flat", bd=0,
-        padx=22, pady=7, cursor="hand2", font=("Microsoft YaHei UI", 10, "bold"),
-    ).grid(row=3, column=1, sticky="e")
+        padx=px(10), pady=px(3), cursor="hand2", font=("Microsoft YaHei UI", -px(11)),
+        highlightthickness=0,
+    ).grid(row=0, column=1, sticky="e")
 
     window.bind("<Escape>", lambda event: window.destroy())
+    x = max(left, right - width - margin)
+    y = max(top, bottom - height - margin)
+    window.minsize(width, height)
+    window.geometry(f"{width}x{height}{x:+d}{y:+d}")
     window.update_idletasks()
-    width, height = window.winfo_reqwidth(), window.winfo_reqheight()
-    left, top, right, bottom = working_area(window)
-    x = max(left, right - width - 24)
-    y = max(top, bottom - height - 24)
-    window.geometry(f"{width}x{height}+{x}+{y}")
-
-    if sound:
-        play_notification_sound(status != "failed")
-    if duration > 0:
-        window.after(duration * 1000, window.destroy)
     return window, message_label
 
 
@@ -143,12 +218,15 @@ def main() -> None:
         message = "记得领取星驰和 OpenMinds\n的每日签到奖励。"
         status = "reminder"
 
-    window, message_label = make_window(
-        title, message, status, args.duration, not args.silent and not args.check
-    )
+    window, message_label = make_window(title, message, status)
     if args.check:
         try:
             window.update_idletasks()
+            actual_width, actual_height = window.winfo_width(), window.winfo_height()
+            assert (actual_width, actual_height) == (window.winfo_reqwidth(), window.winfo_reqheight()), (
+                f"Popup size was clipped: expected {window.winfo_reqwidth()}x{window.winfo_reqheight()}, "
+                f"got {actual_width}x{actual_height}"
+            )
             font = tkfont.Font(font=message_label.cget("font"))
             assert all(
                 font.measure(line) <= message_label.winfo_reqwidth()
@@ -161,7 +239,7 @@ def main() -> None:
             window.destroy()
         return
 
-    window.deiconify()
+    show_window(window, args.duration, not args.silent, status != "failed")
     window.mainloop()
 
 

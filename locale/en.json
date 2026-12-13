@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "AI completion alarm",
+    "description": "Shows a Windows desktop popup when a main DSH conversation turn finishes.",
+    "detail": "docs/DETAIL.md"
+  }
+}

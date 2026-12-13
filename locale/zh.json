@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "AI 完成闹钟",
+    "description": "监听 DSH 主对话回合结束，并在 Windows 屏幕右下角弹出完成或失败提醒。",
+    "detail": "docs/DETAIL.md"
+  }
+}

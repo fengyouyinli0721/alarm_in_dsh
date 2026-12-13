@@ -1,0 +1,8 @@
+- insert:
+    - id: alarm-in-dsh
+      name: alarm-in-dsh
+      config:
+        enabled: true
+        duration: 8
+        silent: false
+        includeSubagents: false

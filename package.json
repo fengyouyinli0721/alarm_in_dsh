@@ -1,0 +1,32 @@
+{
+  "name": "alarm-in-dsh",
+  "version": "1.1.0",
+  "private": true,
+  "description": "在 DSH 每个对话回合结束时显示 Windows 右下角完成提醒。",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "reminder.py",
+    "图片库",
+    "scripts",
+    "cordis.patch.yml",
+    "locale",
+    "icon.svg",
+    "README.md",
+    ".gitignore"
+  ],
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
