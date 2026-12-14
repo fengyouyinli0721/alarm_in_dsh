@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import argparse
+import random
 from pathlib import Path
 from time import monotonic
 import tkinter as tk
 from tkinter import font as tkfont
 
+from PIL import Image, ImageOps
+from PIL.ImageTk import PhotoImage
+
 
 ROOT = Path(__file__).resolve().parent
-IMAGE = ROOT / "图片库" / "dragon-girl-original-crayon.png"
+IMAGE_DIR = ROOT / "图片库"
+IMAGE_EXTENSIONS = {".gif", ".jpeg", ".jpg", ".png", ".webp"}
 INK = "#283034"
 PURPLE = "#7767be"
 GREEN = "#2f9d72"
@@ -105,7 +110,7 @@ def make_window(
     title: str,
     message: str,
     status: str,
-) -> tuple[tk.Tk, tk.Label]:
+) -> tuple[tk.Tk, tk.Label, Path]:
     window = tk.Tk()
     window.withdraw()
     window.title(title)
@@ -152,9 +157,21 @@ def make_window(
         bg="white", fg=INK, font=title_font, padx=0, pady=0,
     ).grid(row=0, column=0, sticky="w")
 
-    image = tk.PhotoImage(file=str(IMAGE))
+    image_files = sorted(
+        path for path in IMAGE_DIR.iterdir()
+        if path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS
+    ) if IMAGE_DIR.is_dir() else []
+    if not image_files:
+        raise FileNotFoundError(f"No supported photos found in {IMAGE_DIR}")
+    selected_image = random.choice(image_files)
     image_limit = px(64)
-    image = image.subsample(max(1, (max(image.width(), image.height()) + image_limit - 1) // image_limit))
+    with Image.open(selected_image) as source:
+        photo = ImageOps.fit(
+            source.convert("RGB"),
+            (image_limit, image_limit),
+            method=Image.Resampling.LANCZOS,
+        )
+    image = PhotoImage(photo)
     portrait = tk.Frame(body, bg="white", width=px(64), height=px(64))
     portrait.grid(row=0, column=0, rowspan=3, padx=(0, px(10)), sticky="w")
     portrait.pack_propagate(False)
@@ -188,7 +205,7 @@ def make_window(
     window.minsize(width, height)
     window.geometry(f"{width}x{height}{x:+d}{y:+d}")
     window.update_idletasks()
-    return window, message_label
+    return window, message_label, selected_image
 
 
 def main() -> None:
@@ -218,7 +235,7 @@ def main() -> None:
         message = "记得领取星驰和 OpenMinds\n的每日签到奖励。"
         status = "reminder"
 
-    window, message_label = make_window(title, message, status)
+    window, message_label, selected_image = make_window(title, message, status)
     if args.check:
         try:
             window.update_idletasks()
@@ -232,9 +249,9 @@ def main() -> None:
                 font.measure(line) <= message_label.winfo_reqwidth()
                 for line in message_label.cget("text").splitlines()
             ), "Reminder text is clipped"
-            assert IMAGE.is_file(), f"Reminder image is missing: {IMAGE}"
+            assert selected_image.is_file(), f"Reminder image is missing: {selected_image}"
             print("Hidden UI check passed; geometry:", window.geometry())
-            print("Image loaded:", IMAGE.name)
+            print("Random photo loaded:", selected_image.name)
         finally:
             window.destroy()
         return
