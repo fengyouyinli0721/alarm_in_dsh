@@ -157,12 +157,14 @@ def make_window(
         bg="white", fg=INK, font=title_font, padx=0, pady=0,
     ).grid(row=0, column=0, sticky="w")
 
+    emotion = "沮丧" if status == "failed" else "开心"
+    emotion_dir = IMAGE_DIR / emotion
     image_files = sorted(
-        path for path in IMAGE_DIR.iterdir()
+        path for path in emotion_dir.iterdir()
         if path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS
-    ) if IMAGE_DIR.is_dir() else []
+    ) if emotion_dir.is_dir() else []
     if not image_files:
-        raise FileNotFoundError(f"No supported photos found in {IMAGE_DIR}")
+        raise FileNotFoundError(f"No supported photos found in {emotion_dir}")
     selected_image = random.choice(image_files)
     image_limit = px(64)
     with Image.open(selected_image) as source:
@@ -250,8 +252,13 @@ def main() -> None:
                 for line in message_label.cget("text").splitlines()
             ), "Reminder text is clipped"
             assert selected_image.is_file(), f"Reminder image is missing: {selected_image}"
+            expected_emotion = "沮丧" if status == "failed" else "开心"
+            assert selected_image.parent.name == expected_emotion, (
+                f"Expected a {expected_emotion} photo, got {selected_image.parent.name}"
+            )
             print("Hidden UI check passed; geometry:", window.geometry())
-            print("Random photo loaded:", selected_image.name)
+            style_label = "sad" if expected_emotion == "沮丧" else "happy"
+            print(f"Random {style_label} photo loaded:", selected_image.name)
         finally:
             window.destroy()
         return
