@@ -82,7 +82,6 @@ def show_window(window: tk.Tk, duration: int, sound: bool, success: bool) -> Non
     # Resolve geometry while hidden so the first frame never flashes at the target.
     window.update_idletasks()
     width, height = window.winfo_width(), window.winfo_height()
-    left, _, right, _ = working_area(window)
     target_x, target_y = window.winfo_x(), window.winfo_y()
     distance = round(SLIDE_DISTANCE * window.winfo_fpixels("1i") / 96)
     start_x = target_x + min(distance, max(0, right - target_x - width))
@@ -101,13 +100,14 @@ def show_window(window: tk.Tk, duration: int, sound: bool, success: bool) -> Non
         if pending is not None:
             window.after_cancel(pending)
         origin = window.winfo_x()
-        travel = min(distance, max(0, origin - left))
+        travel = distance
         dismissed_at = monotonic()
 
         def slide_out() -> None:
             progress = min(1.0, (monotonic() - dismissed_at) / DISMISS_SECONDS)
-            move_to(origin - travel * progress ** 2)
-            window.attributes("-alpha", 1.0 - progress ** 2)
+            eased = 1 - (1 - progress) ** 3
+            move_to(origin + travel * eased)
+            window.attributes("-alpha", 1.0 - progress)
             if progress < 1:
                 window.after(FRAME_MS, slide_out)
             else:
