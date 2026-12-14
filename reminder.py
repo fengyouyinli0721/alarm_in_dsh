@@ -24,6 +24,7 @@ CARD_WIDTH = 356
 CARD_HEIGHT = 144
 SLIDE_DISTANCE = 48
 SLIDE_SECONDS = 0.30
+DISMISS_SECONDS = 0.22
 FRAME_MS = 16
 
 
@@ -81,31 +82,60 @@ def show_window(window: tk.Tk, duration: int, sound: bool, success: bool) -> Non
     # Resolve geometry while hidden so the first frame never flashes at the target.
     window.update_idletasks()
     width, height = window.winfo_width(), window.winfo_height()
-    _, _, right, _ = working_area(window)
+    left, _, right, _ = working_area(window)
     target_x, target_y = window.winfo_x(), window.winfo_y()
-    distance = min(
-        round(SLIDE_DISTANCE * window.winfo_fpixels("1i") / 96),
-        max(0, right - (target_x + width)),
-    )
-    start_x = target_x + distance
-    window.geometry(f"{width}x{height}{start_x:+d}{target_y:+d}")
+    distance = round(SLIDE_DISTANCE * window.winfo_fpixels("1i") / 96)
+    start_x = target_x + min(distance, max(0, right - target_x - width))
+    pending = None
+    closing = False
+
+    def move_to(x: float) -> None:
+        window.geometry(f"{width}x{height}{round(x):+d}{target_y:+d}")
+
+    def dismiss(event: tk.Event) -> None:
+        nonlocal closing
+        if closing:
+            return
+        closing = True
+        # Stop the entrance or timeout before sliding from the current position.
+        if pending is not None:
+            window.after_cancel(pending)
+        origin = window.winfo_x()
+        travel = min(distance, max(0, origin - left))
+        dismissed_at = monotonic()
+
+        def slide_out() -> None:
+            progress = min(1.0, (monotonic() - dismissed_at) / DISMISS_SECONDS)
+            move_to(origin - travel * progress ** 2)
+            window.attributes("-alpha", 1.0 - progress ** 2)
+            if progress < 1:
+                window.after(FRAME_MS, slide_out)
+            else:
+                window.destroy()
+
+        slide_out()
+
+    window.bind("<<Dismiss>>", dismiss)
+    window.bind("<Escape>", dismiss)
+    move_to(start_x)
     window.deiconify()
     if sound:
         play_notification_sound(success)
     started = monotonic()
 
-    def animate() -> None:
+    def slide_in() -> None:
+        nonlocal pending
         progress = min(1.0, (monotonic() - started) / SLIDE_SECONDS)
-        eased = 1 - (1 - progress) ** 3
-        x = round(start_x + distance * eased)
-        window.geometry(f"{width}x{height}{x:+d}{target_y:+d}")
+        move_to(target_x + (start_x - target_x) * (1 - progress) ** 3)
         if progress < 1:
-            window.after(FRAME_MS, animate)
+            pending = window.after(FRAME_MS, slide_in)
         elif duration > 0:
             # Reading time starts after the entrance has finished.
-            window.after(duration * 1000, window.destroy)
+            pending = window.after(duration * 1000, window.destroy)
+        else:
+            pending = None
 
-    animate()
+    slide_in()
 
 
 def make_window(
@@ -146,8 +176,11 @@ def make_window(
     heading.grid(row=0, column=1, sticky="ew")
     heading.columnconfigure(0, weight=1)
 
+    def request_dismiss() -> None:
+        window.event_generate("<<Dismiss>>")
+
     close = tk.Button(
-        heading, text="×", command=window.destroy, bg="white", fg="#677176",
+        heading, text="×", command=request_dismiss, bg="white", fg="#677176",
         activebackground="white", activeforeground=INK, relief="flat", bd=0,
         cursor="hand2", font=("Microsoft YaHei UI", -px(16)), padx=px(2), pady=0,
         highlightthickness=0,
@@ -197,13 +230,12 @@ def make_window(
         padx=0, pady=0,
     ).grid(row=0, column=0, sticky="w")
     tk.Button(
-        footer, text="知道了", command=window.destroy, bg=accent, fg="white",
+        footer, text="知道了", command=request_dismiss, bg=accent, fg="white",
         activebackground=accent, activeforeground="white", relief="flat", bd=0,
         padx=px(10), pady=px(3), cursor="hand2", font=("Microsoft YaHei UI", -px(11)),
         highlightthickness=0,
     ).grid(row=0, column=1, sticky="e")
 
-    window.bind("<Escape>", lambda event: window.destroy())
     x = max(left, right - width - margin)
     y = max(top, bottom - height - margin)
     window.minsize(width, height)
