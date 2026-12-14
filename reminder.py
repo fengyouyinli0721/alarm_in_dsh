@@ -77,15 +77,17 @@ def fit_text(text: str, font: tkfont.Font, width: int, max_lines: int) -> str:
 
 
 def show_window(window: tk.Tk, duration: int, sound: bool, success: bool) -> None:
-    """Slide right into the bottom-right position using Tk's event loop."""
+    """Slide left from the right edge into the bottom-right position."""
     # Resolve geometry while hidden so the first frame never flashes at the target.
     window.update_idletasks()
     width, height = window.winfo_width(), window.winfo_height()
-    left, _, _, _ = working_area(window)
+    _, _, right, _ = working_area(window)
     target_x, target_y = window.winfo_x(), window.winfo_y()
-    distance = min(round(SLIDE_DISTANCE * window.winfo_fpixels("1i") / 96),
-                   max(0, target_x - left))
-    start_x = target_x - distance
+    distance = min(
+        round(SLIDE_DISTANCE * window.winfo_fpixels("1i") / 96),
+        max(0, right - (target_x + width)),
+    )
+    start_x = target_x + distance
     window.geometry(f"{width}x{height}{start_x:+d}{target_y:+d}")
     window.deiconify()
     if sound:
