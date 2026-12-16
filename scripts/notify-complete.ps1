@@ -8,7 +8,7 @@ param(
     [switch]$Failed,
     [switch]$Silent,
     [ValidateRange(0, 86400)]
-    [int]$Duration = 8
+    [int]$Duration = 5
 )
 
 $ErrorActionPreference = 'Stop'

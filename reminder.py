@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import argparse
 import random
+from math import ceil
 from pathlib import Path
-from time import monotonic
+from time import perf_counter
 import tkinter as tk
 from tkinter import font as tkfont
 
@@ -23,9 +24,10 @@ RED = "#d55c5c"
 CARD_WIDTH = 356
 CARD_HEIGHT = 144
 SLIDE_DISTANCE = 48
-SLIDE_SECONDS = 0.30
-DISMISS_SECONDS = 0.22
-FRAME_MS = 16
+SLIDE_SECONDS = 0.42
+DISMISS_SECONDS = 0.30
+DISPLAY_SECONDS = 5
+FRAME_MS = 1000 / 60
 
 
 def play_notification_sound(success: bool) -> None:
@@ -78,63 +80,125 @@ def fit_text(text: str, font: tkfont.Font, width: int, max_lines: int) -> str:
 
 
 def show_window(window: tk.Tk, duration: int, sound: bool, success: bool) -> None:
-    """Slide left from the right edge into the bottom-right position."""
-    # Resolve geometry while hidden so the first frame never flashes at the target.
+    """Slide in smoothly, then slide left automatically or right when dismissed."""
     window.update_idletasks()
     width, height = window.winfo_width(), window.winfo_height()
-    _, _, right, _ = working_area(window)
+    left, _, right, _ = working_area(window)
     target_x, target_y = window.winfo_x(), window.winfo_y()
     distance = round(SLIDE_DISTANCE * window.winfo_fpixels("1i") / 96)
-    start_x = target_x + min(distance, max(0, right - target_x - width))
+    start_x = min(right, target_x + distance)
     pending = None
     closing = False
+    destroyed = False
+    timer_api = None
+
+    def begin_animation_timer() -> None:
+        nonlocal timer_api
+        if timer_api is not None:
+            return
+        try:
+            import ctypes
+
+            api = ctypes.WinDLL("winmm")
+            api.timeBeginPeriod.argtypes = [ctypes.c_uint]
+            api.timeBeginPeriod.restype = ctypes.c_uint
+            api.timeEndPeriod.argtypes = [ctypes.c_uint]
+            api.timeEndPeriod.restype = ctypes.c_uint
+            if api.timeBeginPeriod(1) == 0:
+                timer_api = api
+        except (AttributeError, OSError):
+            pass
+
+    def end_animation_timer() -> None:
+        nonlocal timer_api
+        if timer_api is not None:
+            timer_api.timeEndPeriod(1)
+            timer_api = None
+
+    def cleanup(event: tk.Event) -> None:
+        nonlocal pending, destroyed
+        if event.widget is window:
+            destroyed = True
+            if pending is not None:
+                window.after_cancel(pending)
+                pending = None
+            end_animation_timer()
+
+    def schedule_frame(started_at: float, callback) -> None:
+        nonlocal pending
+        # Aim for the next 60 Hz deadline, rather than adding callback/render time
+        # to every frame. Skip missed deadlines instead of queuing catch-up frames.
+        elapsed_ms = (perf_counter() - started_at) * 1000
+        next_ms = (int(elapsed_ms / FRAME_MS) + 1) * FRAME_MS
+        pending = window.after(max(1, ceil(next_ms - elapsed_ms)), callback)
 
     def move_to(x: float) -> None:
         window.geometry(f"{width}x{height}{round(x):+d}{target_y:+d}")
 
-    def dismiss(event: tk.Event) -> None:
-        nonlocal closing
-        if closing:
+    def animate_out(*, to_left: bool) -> None:
+        nonlocal pending, closing
+        if closing or destroyed:
             return
         closing = True
-        # Stop the entrance or timeout before sliding from the current position.
         if pending is not None:
             window.after_cancel(pending)
+            pending = None
         origin = window.winfo_x()
-        travel = distance
-        dismissed_at = monotonic()
+        edge_distance = distance
+        if to_left:
+            edge_distance = min(edge_distance, max(0, origin - left))
+        begin_animation_timer()
+        dismissed_at = perf_counter()
 
         def slide_out() -> None:
-            progress = min(1.0, (monotonic() - dismissed_at) / DISMISS_SECONDS)
-            eased = 1 - (1 - progress) ** 3
-            move_to(origin + travel * eased)
-            window.attributes("-alpha", 1.0 - progress)
+            nonlocal pending
+            pending = None
+            if destroyed:
+                return
+            progress = min(1.0, (perf_counter() - dismissed_at) / DISMISS_SECONDS)
+            # Smoothstep starts and finishes at zero velocity.
+            eased = progress * progress * (3 - 2 * progress)
+            direction = -1 if to_left else 1
+            move_to(origin + direction * edge_distance * eased)
+            window.attributes("-alpha", 1.0 - eased)
             if progress < 1:
-                window.after(FRAME_MS, slide_out)
+                schedule_frame(dismissed_at, slide_out)
             else:
+                end_animation_timer()
                 window.destroy()
 
         slide_out()
 
-    window.bind("<<Dismiss>>", dismiss)
-    window.bind("<Escape>", dismiss)
+    def dismiss_manually(_event: tk.Event | None = None) -> None:
+        animate_out(to_left=False)
+
+    window.bind("<Destroy>", cleanup, add="+")
+    window.bind("<<Dismiss>>", dismiss_manually)
+    window.bind("<Escape>", dismiss_manually)
     move_to(start_x)
     window.deiconify()
     if sound:
         play_notification_sound(success)
-    started = monotonic()
+
+    begin_animation_timer()
+    entered_at = perf_counter()
 
     def slide_in() -> None:
         nonlocal pending
-        progress = min(1.0, (monotonic() - started) / SLIDE_SECONDS)
-        move_to(target_x + (start_x - target_x) * (1 - progress) ** 3)
+        pending = None
+        if closing or destroyed:
+            return
+        progress = min(1.0, (perf_counter() - entered_at) / SLIDE_SECONDS)
+        eased = 1 - (1 - progress) ** 3
+        move_to(start_x + (target_x - start_x) * eased)
         if progress < 1:
-            pending = window.after(FRAME_MS, slide_in)
-        elif duration > 0:
-            # Reading time starts after the entrance has finished.
-            pending = window.after(duration * 1000, window.destroy)
+            schedule_frame(entered_at, slide_in)
         else:
-            pending = None
+            end_animation_timer()
+            if duration > 0:
+                pending = window.after(duration * 1000, lambda: animate_out(to_left=True))
+            else:
+                pending = None
 
     slide_in()
 
@@ -252,7 +316,7 @@ def main() -> None:
     parser.add_argument("--title", default=None, help="Popup title")
     parser.add_argument("--message", default=None, help="Popup body")
     parser.add_argument("--failed", action="store_true", help="Use the failure style and sound")
-    parser.add_argument("--duration", type=int, default=8, help="Seconds before the popup closes; 0 keeps it open")
+    parser.add_argument("--duration", type=int, default=DISPLAY_SECONDS, help="Seconds before the popup slides left and closes; 0 keeps it open")
     parser.add_argument("--silent", action="store_true", help="Do not play a Windows notification sound")
     args = parser.parse_args()
 

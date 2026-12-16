@@ -3,6 +3,6 @@
       name: alarm-in-dsh
       config:
         enabled: true
-        duration: 8
+        duration: 5
         silent: false
         includeSubagents: false
