@@ -8,7 +8,7 @@ param(
     [switch]$Failed,
     [switch]$Silent,
     [ValidateRange(0, 86400)]
-    [int]$Duration = 5
+    [double]$Duration = 2.5
 )
 
 $ErrorActionPreference = 'Stop'
@@ -30,7 +30,7 @@ $arguments = @(
     '--complete',
     '--title', "`"$($Title.Replace('"', '\"'))`"",
     '--message', "`"$($Message.Replace('"', '\"'))`"",
-    '--duration', "$Duration"
+    '--duration', $Duration.ToString([System.Globalization.CultureInfo]::InvariantCulture)
 )
 if ($Failed) { $arguments += '--failed' }
 if ($Silent) { $arguments += '--silent' }

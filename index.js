@@ -53,7 +53,7 @@ export function apply(ctx, config = {}) {
   const turnUsers = new Map();
   const disposers = [];
   const enabled = config.enabled !== false;
-  const duration = Number.isFinite(config.duration) ? Math.max(0, config.duration) : 5;
+  const duration = Number.isFinite(config.duration) ? Math.max(0, config.duration) : 2.5;
   const silent = config.silent === true;
   const includeSubagents = config.includeSubagents === true;
 

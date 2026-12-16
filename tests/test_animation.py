@@ -100,8 +100,8 @@ class AnimationTests(unittest.TestCase):
     def start(self, duration=reminder.DISPLAY_SECONDS):
         reminder.show_window(self.window, duration, sound=False, success=True)
 
-    def test_five_second_dwell_then_leftward_fade(self):
-        self.assertEqual(reminder.DISPLAY_SECONDS, 5)
+    def test_two_point_five_second_dwell_then_leftward_fade(self):
+        self.assertEqual(reminder.DISPLAY_SECONDS, 2.5)
         self.start()
         self.window.advance(0.5)
         self.assertEqual(self.window.x, 908)
@@ -109,13 +109,13 @@ class AnimationTests(unittest.TestCase):
         self.assertTrue(all(a >= b for a, b in zip(incoming, incoming[1:])))
         self.assertEqual(self.api.timeEndPeriod.call_count, 1)
         hold_frames = len(incoming)
-        self.window.advance(5.4)
+        self.window.advance(2.9)
         self.assertEqual(len(self.window.frames), hold_frames, "No frames during dwell")
         self.assertFalse(self.window.destroyed)
-        self.window.advance(5.6)
+        self.window.advance(3.1)
         self.assertLess(self.window.x, 908)
         self.assertLess(self.window.alphas[-1][1], 1)
-        self.window.advance(6)
+        self.window.advance(3.4)
         self.assertTrue(self.window.destroyed)
         self.assertEqual(self.window.x, 908 - reminder.SLIDE_DISTANCE)
         self.assertEqual(self.window.alphas[-1][1], 0)
@@ -192,7 +192,7 @@ class AnimationTests(unittest.TestCase):
 @unittest.skipUnless(os.environ.get("ALARM_TEST_REAL_TK") == "1", "Set ALARM_TEST_REAL_TK=1 for visible, silent smoke tests")
 class RealTkTests(unittest.TestCase):
     def test_default_timeout_and_frame_timing(self):
-        window, _, _ = reminder.make_window("自动关闭动画检查", "停留 5 秒后向左淡出；本次测试无声。", "success")
+        window, _, _ = reminder.make_window("自动关闭动画检查", "停留 2.5 秒后向左淡出；本次测试无声。", "success")
         target_x = window.winfo_x()
         distance = round(reminder.SLIDE_DISTANCE * window.winfo_fpixels("1i") / 96)
         positions, alphas, hold_started, errors = [], [], [], []
@@ -209,7 +209,7 @@ class RealTkTests(unittest.TestCase):
             return original_attributes(*args)
 
         def after(delay, callback=None, *args):
-            if delay == 5000:
+            if delay == 2500:
                 hold_started.append(time.perf_counter())
             return original_after(delay, callback, *args)
 
@@ -217,13 +217,13 @@ class RealTkTests(unittest.TestCase):
         window.report_callback_exception = lambda *args: (errors.append(args[1]), window.destroy())
         watchdog = original_after(9000, window.destroy)
         window.bind("<Destroy>", lambda event: window.after_cancel(watchdog) if event.widget is window else None, add="+")
-        reminder.show_window(window, 5, sound=False, success=True)
+        reminder.show_window(window, 2.5, sound=False, success=True)
         window.mainloop()
         self.assertFalse(errors)
         self.assertEqual(len(hold_started), 1)
         self.assertTrue(alphas)
         dwell = alphas[0][0] - hold_started[0]
-        self.assertAlmostEqual(dwell, 5, delta=0.2)
+        self.assertAlmostEqual(dwell, 2.5, delta=0.2)
         self.assertEqual(positions[-1][1], target_x - distance)
         self.assertEqual(alphas[-1][1], 0)
         intervals = [(b[0] - a[0]) * 1000 for a, b in zip(positions, positions[1:]) if 0.001 < b[0] - a[0] < 0.1]

@@ -26,7 +26,7 @@ CARD_HEIGHT = 144
 SLIDE_DISTANCE = 48
 SLIDE_SECONDS = 0.42
 DISMISS_SECONDS = 0.30
-DISPLAY_SECONDS = 5
+DISPLAY_SECONDS = 2.5
 FRAME_MS = 1000 / 60
 
 
@@ -79,7 +79,7 @@ def fit_text(text: str, font: tkfont.Font, width: int, max_lines: int) -> str:
     return "\n".join(lines)
 
 
-def show_window(window: tk.Tk, duration: int, sound: bool, success: bool) -> None:
+def show_window(window: tk.Tk, duration: float, sound: bool, success: bool) -> None:
     """Slide in smoothly, then slide left automatically or right when dismissed."""
     window.update_idletasks()
     width, height = window.winfo_width(), window.winfo_height()
@@ -196,7 +196,7 @@ def show_window(window: tk.Tk, duration: int, sound: bool, success: bool) -> Non
         else:
             end_animation_timer()
             if duration > 0:
-                pending = window.after(duration * 1000, lambda: animate_out(to_left=True))
+                pending = window.after(round(duration * 1000), lambda: animate_out(to_left=True))
             else:
                 pending = None
 
@@ -316,7 +316,7 @@ def main() -> None:
     parser.add_argument("--title", default=None, help="Popup title")
     parser.add_argument("--message", default=None, help="Popup body")
     parser.add_argument("--failed", action="store_true", help="Use the failure style and sound")
-    parser.add_argument("--duration", type=int, default=DISPLAY_SECONDS, help="Seconds before the popup slides left and closes; 0 keeps it open")
+    parser.add_argument("--duration", type=float, default=DISPLAY_SECONDS, help="Seconds before the popup slides left and closes; 0 keeps it open")
     parser.add_argument("--silent", action="store_true", help="Do not play a Windows notification sound")
     args = parser.parse_args()
 
