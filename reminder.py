@@ -23,7 +23,6 @@ GREEN = "#2f9d72"
 RED = "#d55c5c"
 CARD_WIDTH = 356
 CARD_HEIGHT = 144
-SLIDE_DISTANCE = 48
 SLIDE_SECONDS = 0.42
 DISMISS_SECONDS = 0.30
 DISPLAY_SECONDS = 2.5
@@ -80,13 +79,12 @@ def fit_text(text: str, font: tkfont.Font, width: int, max_lines: int) -> str:
 
 
 def show_window(window: tk.Tk, duration: float, sound: bool, success: bool) -> None:
-    """Slide in smoothly, then slide left automatically or right when dismissed."""
+    """Reveal a fully drawn card, slide it in, and always dismiss to the right."""
     window.update_idletasks()
     width, height = window.winfo_width(), window.winfo_height()
-    left, _, right, _ = working_area(window)
+    _, _, right, _ = working_area(window)
     target_x, target_y = window.winfo_x(), window.winfo_y()
-    distance = round(SLIDE_DISTANCE * window.winfo_fpixels("1i") / 96)
-    start_x = min(right, target_x + distance)
+    start_x = right - width  # Keep the entire first frame inside the work area.
     pending = None
     closing = False
     destroyed = False
@@ -135,7 +133,7 @@ def show_window(window: tk.Tk, duration: float, sound: bool, success: bool) -> N
     def move_to(x: float) -> None:
         window.geometry(f"{width}x{height}{round(x):+d}{target_y:+d}")
 
-    def animate_out(*, to_left: bool) -> None:
+    def dismiss(_event: tk.Event | None = None) -> None:
         nonlocal pending, closing
         if closing or destroyed:
             return
@@ -144,9 +142,6 @@ def show_window(window: tk.Tk, duration: float, sound: bool, success: bool) -> N
             window.after_cancel(pending)
             pending = None
         origin = window.winfo_x()
-        edge_distance = distance
-        if to_left:
-            edge_distance = min(edge_distance, max(0, origin - left))
         begin_animation_timer()
         dismissed_at = perf_counter()
 
@@ -158,8 +153,7 @@ def show_window(window: tk.Tk, duration: float, sound: bool, success: bool) -> N
             progress = min(1.0, (perf_counter() - dismissed_at) / DISMISS_SECONDS)
             # Smoothstep starts and finishes at zero velocity.
             eased = progress * progress * (3 - 2 * progress)
-            direction = -1 if to_left else 1
-            move_to(origin + direction * edge_distance * eased)
+            move_to(origin + (right - origin) * eased)
             window.attributes("-alpha", 1.0 - eased)
             if progress < 1:
                 schedule_frame(dismissed_at, slide_out)
@@ -169,18 +163,22 @@ def show_window(window: tk.Tk, duration: float, sound: bool, success: bool) -> N
 
         slide_out()
 
-    def dismiss_manually(_event: tk.Event | None = None) -> None:
-        animate_out(to_left=False)
-
     window.bind("<Destroy>", cleanup, add="+")
-    window.bind("<<Dismiss>>", dismiss_manually)
-    window.bind("<Escape>", dismiss_manually)
+    # On Windows, withdrawn children can still be 1x1 after update_idletasks().
+    # Process the initial Map/Expose events while the whole window is invisible.
+    window.attributes("-alpha", 0.0)
     move_to(start_x)
     window.deiconify()
+    window.update()
+    if destroyed:
+        return
+    window.bind("<<Dismiss>>", dismiss)
+    window.bind("<Escape>", dismiss)
     if sound:
         play_notification_sound(success)
 
     begin_animation_timer()
+    window.attributes("-alpha", 1.0)
     entered_at = perf_counter()
 
     def slide_in() -> None:
@@ -196,7 +194,7 @@ def show_window(window: tk.Tk, duration: float, sound: bool, success: bool) -> N
         else:
             end_animation_timer()
             if duration > 0:
-                pending = window.after(round(duration * 1000), lambda: animate_out(to_left=True))
+                pending = window.after(round(duration * 1000), dismiss)
             else:
                 pending = None
 
@@ -222,18 +220,14 @@ def make_window(
     width = min(px(CARD_WIDTH), right - left - 2 * margin)
     height = px(CARD_HEIGHT)
     accent = GREEN if status == "success" else RED if status == "failed" else PURPLE
-    card = tk.Frame(
-        window, bg="white", width=width, height=height,
-        highlightthickness=1, highlightbackground="#ddd9e8",
-    )
+    card = tk.Frame(window, bg="white", width=width, height=height, bd=0, highlightthickness=0)
     card.pack(fill="both", expand=True)
     card.pack_propagate(False)
-    tk.Frame(card, bg=accent, width=px(3)).pack(side="left", fill="y")
     body = tk.Frame(card, bg="white", padx=px(10), pady=px(10))
     body.pack(fill="both", expand=True)
     body.columnconfigure(1, weight=1)
     body.rowconfigure(1, weight=1)
-    text_width = width - 2 - px(3) - px(20) - px(64) - px(10)
+    text_width = width - px(64) - 3 * px(10)
     title_font = tkfont.Font(family="Microsoft YaHei UI", size=-px(14), weight="bold")
     message_font = tkfont.Font(family="Microsoft YaHei UI", size=-px(12))
 
@@ -295,8 +289,8 @@ def make_window(
         padx=0, pady=0,
     ).grid(row=0, column=0, sticky="w")
     tk.Button(
-        footer, text="知道了", command=request_dismiss, bg=accent, fg="white",
-        activebackground=accent, activeforeground="white", relief="flat", bd=0,
+        footer, text="知道了", command=request_dismiss, bg="white", fg=accent,
+        activebackground="white", activeforeground=INK, relief="flat", bd=0,
         padx=px(10), pady=px(3), cursor="hand2", font=("Microsoft YaHei UI", -px(11)),
         highlightthickness=0,
     ).grid(row=0, column=1, sticky="e")
@@ -316,7 +310,7 @@ def main() -> None:
     parser.add_argument("--title", default=None, help="Popup title")
     parser.add_argument("--message", default=None, help="Popup body")
     parser.add_argument("--failed", action="store_true", help="Use the failure style and sound")
-    parser.add_argument("--duration", type=float, default=DISPLAY_SECONDS, help="Seconds before the popup slides left and closes; 0 keeps it open")
+    parser.add_argument("--duration", type=float, default=DISPLAY_SECONDS, help="Seconds before the popup slides right and closes; 0 keeps it open")
     parser.add_argument("--silent", action="store_true", help="Do not play a Windows notification sound")
     args = parser.parse_args()
 
